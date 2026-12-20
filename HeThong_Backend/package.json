@@ -1,0 +1,15 @@
+{
+  "name": "He Thong Dieu Khien Nha Kinh_66133883",
+  "version": "2.2.0",
+  "description": "Backend Node.js + SQLite: Chon anh cay trong tuy chinh, tu dong dieu chinh thong so den nguong roi tat",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/logic.test.js test/e2e.test.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.19.2",
+    "sql.js": "^1.10.3"
+  }
+}

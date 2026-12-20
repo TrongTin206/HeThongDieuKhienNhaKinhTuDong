@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hệ Thống Quản Lý Nhà Kính Thông Minh - MSSV 66133883</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="container">
+  <div id="connBanner" class="conn-banner" style="display:none;"></div>
+  <!-- HEADER -->
+  <div class="header">
+    <div>
+      <h2>HỆ THỐNG GIÁM SÁT & ĐIỀU KHIỂN NHÀ KÍNH THÔNG MINH (MSSV: 66133883)</h2>
+      <small>Quản lý đa khu vực cây trồng • Tự động điều khiển theo ngưỡng có histeresis • Lịch tưới • Chế độ lỗi an toàn • Lưu trữ SQLite</small>
+    </div>
+    <div class="header-actions">
+      <button type="button" class="btn-success" onclick="openAddModal()">+ Thêm cây mới</button>
+      <button type="button" class="btn-primary" onclick="changeMode('AUTO')" title="Đặt tất cả các khu về tự động">Tất cả: TỰ ĐỘNG</button>
+      <button type="button" class="btn-warn" onclick="changeMode('MANUAL')" title="Đặt tất cả các khu sang thủ công">Tất cả: THỦ CÔNG</button>
+      <span id="sysMode" class="badge AUTO">Đang chạy: TỰ ĐỘNG</span>
+      <span id="faultBadge" class="badge LOI" style="display:none;"></span>
+      <button type="button" class="btn-neutral" id="btnSimApi" onclick="toggleSimApi()" title="Dùng khi demo: cho hệ thống tưởng API bị mất để thấy chế độ LỖI hoạt động">Giả lập mất API</button>
+    </div>
+  </div>
+
+  <!-- THANH TỔNG QUAN -->
+  <div class="kpi-row">
+    <div class="kpi"><div class="kpi-num" id="kpiZones">--</div><div class="kpi-lbl">Khu vực</div></div>
+    <div class="kpi"><div class="kpi-num" id="kpiAuto" style="color:#166534;">--</div><div class="kpi-lbl">Đang tự động</div></div>
+    <div class="kpi"><div class="kpi-num" id="kpiManual" style="color:#92400e;">--</div><div class="kpi-lbl">Đang thủ công</div></div>
+    <div class="kpi"><div class="kpi-num" id="kpiFault" style="color:#991b1b;">--</div><div class="kpi-lbl">Đang lỗi</div></div>
+    <div class="kpi"><div class="kpi-num" id="kpiApi" style="font-size:16px;">--</div><div class="kpi-lbl">Kết nối API</div></div>
+  </div>
+
+  <!-- KHỐI CHÍNH: SƠ ĐỒ NHÀ KÍNH + BẢNG CẤU HÌNH CHI TIẾT -->
+  <div class="main-greenhouse-grid">
+    <!-- BÊN TRÁI: SƠ ĐỒ NHÀ KÍNH CHUNG -->
+    <div class="card">
+      <div class="gh-card-head">
+        <h3>SƠ ĐỒ NHÀ KÍNH CHUNG (<span id="plantCount">4</span> KHU VỰC — CHỌN KHU VỰC ĐỂ CÀI ĐẶT)</h3>
+        <button type="button" class="btn-success" onclick="openAddModal()">+ Thêm cây</button>
+      </div>
+
+      <div class="greenhouse-chamber">
+        <div class="chamber-topbar">
+          <span>Ánh sáng trung bình: <strong id="avgLight">--</strong> lux</span>
+          <span>Nhiệt độ trung bình: <strong id="avgTemp">--</strong> °C</span>
+          <span>Độ ẩm không khí TB: <strong id="avgHum">--</strong> %</span>
+        </div>
+        <div class="plants-grid-row" id="plantsRow">
+          <div style="padding:20px; color:#475569;">Đang tải dữ liệu từ máy chủ nhà kính...</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- BÊN PHẢI: BẢNG CÀI ĐẶT CHI TIẾT CỦA CÂY ĐANG ĐƯỢC CHỌN -->
+    <div class="card config-panel" id="detailPanel">
+      <div class="gh-card-head">
+        <h3>CẤU HÌNH: <span id="selTitle" style="color:#0284c7;">Khu 1</span></h3>
+        <button type="button" class="btn-danger" style="padding:4px 9px; font-size:11px;" onclick="deleteSelectedZone()">Xóa cây này</button>
+      </div>
+      <p class="hint-text">Mã thiết bị API đang dùng: <strong id="selDevice">66133883</strong></p>
+
+      <div class="live-mini-stats">
+        <div>Độ ẩm: <strong id="selSoil" style="color:#92400e;">--%</strong></div>
+        <div>Độ ẩm KK: <strong id="selHum" style="color:#0369a1;">--%</strong></div>
+        <div>Nhiệt độ: <strong id="selTemp" style="color:#b91c1c;">--°C</strong></div>
+        <div>Ánh sáng: <strong id="selLight" style="color:#b45309;">-- lux</strong></div>
+      </div>
+
+      <div class="hint-text">Đã lọc (trung bình 5 mẫu): ẩm đất <b id="selSoilAvg">--</b> • nhiệt độ <b id="selTempAvg">--</b> • ẩm KK <b id="selHumAvg">--</b></div>
+      <div class="mode-row">
+        <span>Chế độ khu này:</span>
+        <div class="seg">
+          <button type="button" id="segAuto" onclick="setZoneMode('AUTO')">Tự động</button>
+          <button type="button" id="segManual" onclick="setZoneMode('MANUAL')">Thủ công</button>
+        </div>
+        <span id="selState" class="badge TU_DONG">Tự động</span>
+      </div>
+      <div id="faultBox" class="fault-box" style="display:none;"></div>
+
+      <div class="form-row-2">
+        <div class="form-group" style="flex:1.5;">
+          <label>Tên cây trồng / Khu vực:</label>
+          <input type="text" id="cfgName">
+        </div>
+      </div>
+
+      <!-- CHỌN ẢNH CÂY TRỒNG TỪ MÁY TÍNH -->
+      <div class="form-group image-picker-box">
+        <label>Hoặc chọn ảnh cây trồng từ máy tính (.jpg, .png):</label>
+        <div style="display:flex; align-items:center; gap:10px;">
+          <div id="cfgImgPreview" class="img-preview-thumb">🌱</div>
+          <input type="file" id="cfgImgFile" accept="image/*" style="font-size:11px; flex:1;" onchange="handlePlantImageUpload(this, 'cfgIconData', 'cfgImgPreview')">
+          <input type="hidden" id="cfgIconData">
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>Mã thiết bị API (<code>?device=</code>):</label>
+        <input type="text" id="cfgDevice" maxlength="40" placeholder="66133883">
+        <div class="hint-text" style="margin:3px 0 0;">Khu 1 dùng đúng MSSV như ví dụ của thầy. Mỗi khu cần một mã riêng vì cùng mã là cùng một bơm và quạt.</div>
+      </div>
+
+      <div class="form-group">
+        <label>Kịch bản môi trường mô phỏng (API scenario):</label>
+        <select id="cfgScenario">
+          <option value="normal">normal (Ban ngày - Bình thường)</option>
+          <option value="dry">dry (Đất khô - Thiếu nước)</option>
+          <option value="hot">hot (Nhiệt độ cao)</option>
+          <option value="night">night (Ban đêm - 0 lux)</option>
+        </select>
+      </div>
+
+      <!-- 1. TƯỚI THEO ĐỘ ẨM ĐẤT -->
+      <div class="section-box">
+        <div class="sec-title">1. Hệ thống tưới (tăng độ ẩm đến đúng ngưỡng rồi tắt)</div>
+        <div class="form-row-2">
+          <div class="form-group" style="flex:1; margin-bottom:0;">
+            <label>Bật tưới khi độ ẩm ≤ (%):</label>
+            <input type="number" id="cfgPumpOn" min="5" max="90">
+          </div>
+          <div class="form-group" style="flex:1; margin-bottom:0;">
+            <label>Tắt tưới khi độ ẩm ≥ (%):</label>
+            <input type="number" id="cfgPumpOff" min="10" max="95">
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. QUẠT THÔNG GIÓ -->
+      <div class="section-box">
+        <div class="sec-title">2. Quạt thông gió (giảm nhiệt & ẩm về đúng ngưỡng rồi tắt)</div>
+        <div class="form-row-2">
+          <div class="form-group" style="flex:1; margin-bottom:4px;">
+            <label>Bật quạt khi Nhiệt độ ≥ (°C):</label>
+            <input type="number" id="cfgFanOnTemp">
+          </div>
+          <div class="form-group" style="flex:1; margin-bottom:4px;">
+            <label>Tắt quạt khi Nhiệt độ ≤ (°C):</label>
+            <input type="number" id="cfgFanOffTemp">
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group" style="flex:1; margin-bottom:0;">
+            <label>Bật quạt hút ẩm khi Ẩm KK ≥ (%):</label>
+            <input type="number" id="cfgFanOnHum">
+          </div>
+          <div class="form-group" style="flex:1; margin-bottom:0;">
+            <label>Tắt quạt hút ẩm khi Ẩm KK ≤ (%):</label>
+            <input type="number" id="cfgFanOffHum">
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. ĐÈN CHIẾU SÁNG BAN ĐÊM -->
+      <div class="section-box">
+        <div class="sec-title" style="display:flex; justify-content:space-between; align-items:center;">
+          <span>3. Đèn chiếu sáng ban đêm</span>
+          <label style="font-weight:bold; color:#0f4c81; cursor:pointer;">
+            <input type="checkbox" id="cfgLightEnable"> Bật đèn khi trời tối
+          </label>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group" style="flex:1; margin-bottom:0;">
+            <label>Bật đèn khi ánh sáng ≤ (lux):</label>
+            <input type="number" id="cfgLightOn">
+          </div>
+          <div class="form-group" style="flex:1; margin-bottom:0;">
+            <label>Tắt đèn khi ánh sáng ≥ (lux):</label>
+            <input type="number" id="cfgLightOff">
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. AN TOÀN -->
+      <div class="section-box">
+        <div class="sec-title">4. An toàn và chống bật tắt liên tục</div>
+        <div class="form-row-2">
+          <div class="form-group" style="flex:1; margin-bottom:0;">
+            <label>Tối thiểu giữa 2 lần đổi (giây):</label>
+            <input type="number" id="cfgMinSwitch" min="0" max="3600">
+          </div>
+          <div class="form-group" style="flex:1; margin-bottom:0;">
+            <label>Bơm chạy tối đa (giây):</label>
+            <input type="number" id="cfgPumpMax" min="30" max="7200">
+          </div>
+        </div>
+        <div class="hint-text" style="margin:6px 0 0;">Bơm chạy quá lâu hoặc mất cảm biến hơn 10 giây thì khu vào chế độ LỖI và tắt bơm, quạt.</div>
+      </div>
+
+      <!-- 5. LỊCH TƯỚI -->
+      <div class="section-box">
+        <div class="sec-title">5. Lịch tưới (chỉ chạy ở chế độ tự động)</div>
+        <div id="schedList"></div>
+        <div class="form-row-2" style="margin-top:8px;">
+          <div class="form-group" style="flex:1; margin-bottom:4px;">
+            <label>Giờ bắt đầu:</label>
+            <input type="time" id="schTime" value="06:00">
+          </div>
+          <div class="form-group" style="flex:1; margin-bottom:4px;">
+            <label>Tưới trong (phút):</label>
+            <input type="number" id="schDur" value="10" min="1" max="240">
+          </div>
+        </div>
+        <div class="days-row">
+          <label><input type="checkbox" id="schDay0" checked>T2</label><label><input type="checkbox" id="schDay1" checked>T3</label><label><input type="checkbox" id="schDay2" checked>T4</label><label><input type="checkbox" id="schDay3" checked>T5</label><label><input type="checkbox" id="schDay4" checked>T6</label><label><input type="checkbox" id="schDay5" checked>T7</label><label><input type="checkbox" id="schDay6" checked>CN</label>
+        </div>
+        <button type="button" class="btn-success" style="width:100%; margin-top:6px;" onclick="addSchedule()">+ Thêm lịch tưới</button>
+      </div>
+
+      <button type="button" class="btn-primary" style="width:100%; padding:9px; font-size:13px;" onclick="saveSelectedZone()">
+        Lưu cấu hình khu vực này
+      </button>
+
+      <div class="manual-box">
+        <div style="font-size:11px; color:#475569; margin-bottom:5px;">Điều khiển thủ công trực tiếp (chỉ dùng được khi khu này ở chế độ <b>THỦ CÔNG</b>):</div>
+        <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:6px;">
+          <button type="button" class="btn-primary" onclick="manualSelected('pump')">Bật/Tắt Tưới</button>
+          <button type="button" class="btn-success" onclick="manualSelected('fan')">Bật/Tắt Quạt</button>
+          <button type="button" class="btn-warn" onclick="manualSelected('light')">Bật/Tắt Đèn</button>
+        </div>
+        <button type="button" class="btn-neutral" id="btnSimZone" style="width:100%; margin-top:8px;" onclick="toggleSimZone()">Giả lập mất cảm biến khu này</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- THỐNG KÊ TRONG NGÀY -->
+  <div class="card" style="margin-top:14px;">
+    <div class="gh-card-head">
+      <h3>THỐNG KÊ HÔM NAY: <span id="statTitle" style="color:#0284c7;"></span></h3>
+      <span class="hint-text" style="margin:0;">Tính từ 00:00 hôm nay, từ bảng telemetry_logs</span>
+    </div>
+    <div class="stats-grid" id="statsGrid"><div class="hint-text">Đang tải...</div></div>
+  </div>
+
+  <!-- CẤU TRÚC CSDL + NHẬT KÝ + BẢNG DỮ LIỆU -->
+  <div class="bottom-grid">
+    <div class="card">
+      <h3>Cơ Sở Dữ Liệu SQLite & Nhật Ký Vận Hành</h3>
+      <div class="db-schema-box">
+        <div><strong>Tệp CSDL:</strong> <code>HeThong_Backend/database/Nhakinhthongminh.sqlite</code></div>
+        <div style="margin-top:3px;"><strong>4 Bảng SQL:</strong> <code>zones</code> (cấu hình cây) • <code>schedules</code> (lịch tưới) • <code>telemetry_logs</code> (lịch sử cảm biến) • <code>event_logs</code> (nhật ký sự kiện)</div>
+      </div>
+      <div id="logBox"></div>
+    </div>
+
+    <div class="card">
+      <div class="db-header">
+        <h3 style="margin:0; border:none; padding:0;">Lịch Sử Dữ Liệu Cảm Biến (<code>telemetry_logs</code>)</h3>
+        <div>
+          <button type="button" class="btn-success" onclick="exportCSV()">Xuất CSV</button>
+          <button type="button" class="btn-danger" onclick="clearHistory()">Xóa lịch sử</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Thời gian</th>
+              <th>Khu vực / Cây</th>
+              <th>Trạng thái</th>
+              <th>Nhiệt độ</th>
+              <th>Ẩm KK</th>
+              <th>Độ ẩm đất</th>
+              <th>Ánh sáng</th>
+              <th>Tưới</th>
+              <th>Quạt</th>
+              <th>Đèn</th>
+            </tr>
+          </thead>
+          <tbody id="dbTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- HỘP THOẠI THÊM CÂY MỚI -->
+<div class="modal-backdrop" id="addModal">
+  <div class="modal-box">
+    <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #e2e8f0; padding-bottom:8px; margin-bottom:10px;">
+      <h3 style="margin:0; border:none; padding:0;">THÊM KHU VỰC CÂY TRỒNG MỚI</h3>
+      <button type="button" class="btn-neutral" style="padding:3px 8px;" onclick="closeAddModal()">✕</button>
+    </div>
+    <div class="form-group">
+      <label>Tên cây trồng / Khu vực mới:</label>
+      <input type="text" id="newPlantName" placeholder="Ví dụ: Khu 5: Ngô Ngọt">
+    </div>
+    <div class="form-row-2">
+      <div class="form-group" style="flex:1;">
+        <label>Kịch bản ban đầu:</label>
+        <select id="newPlantScenario">
+          <option value="normal">normal (Bình thường)</option>
+          <option value="dry">dry (Đất khô - Tự tưới)</option>
+          <option value="hot">hot (Nhiệt độ cao - Bật quạt)</option>
+          <option value="night">night (Ban đêm - 0 lux)</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- CHỌN ẢNH TỪ MÁY TÍNH KHI THÊM CÂY MỚI -->
+    <div class="form-group image-picker-box">
+      <label>Hoặc tải ảnh cây trồng từ máy tính lên:</label>
+      <div style="display:flex; align-items:center; gap:10px;">
+        <div id="newImgPreview" class="img-preview-thumb">🌽</div>
+        <input type="file" id="newImgFile" accept="image/*" style="font-size:11px; flex:1;" onchange="handlePlantImageUpload(this, 'newIconData', 'newImgPreview')">
+        <input type="hidden" id="newIconData" value="🌽">
+      </div>
+    </div>
+
+    <div class="form-row-2">
+      <div class="form-group" style="flex:1;">
+        <label>Độ ẩm BẬT tưới (≤ %):</label>
+        <input type="number" id="newPumpOn" value="40">
+      </div>
+      <div class="form-group" style="flex:1;">
+        <label>Độ ẩm TẮT tưới (≥ %):</label>
+        <input type="number" id="newPumpOff" value="65">
+      </div>
+    </div>
+    <div class="form-row-2">
+      <div class="form-group" style="flex:1;">
+        <label>Nhiệt độ BẬT quạt (≥ °C):</label>
+        <input type="number" id="newFanOnTemp" value="32">
+      </div>
+      <div class="form-group" style="flex:1;">
+        <label>Ẩm KK BẬT quạt hút ẩm (≥ %):</label>
+        <input type="number" id="newFanOnHum" value="80">
+      </div>
+    </div>
+    <div class="form-group">
+      <label style="color:#0f4c81; cursor:pointer;">
+        <input type="checkbox" id="newLightEnable" checked> Tự động bật đèn chiếu sáng cho cây này khi trời tối
+      </label>
+    </div>
+    <div style="display:flex; gap:10px; margin-top:12px;">
+      <button type="button" class="btn-success" style="flex:1; padding:9px;" onclick="submitNewPlant()">Xác nhận thêm cây</button>
+      <button type="button" class="btn-neutral" style="flex:1; padding:9px;" onclick="closeAddModal()">Hủy bỏ</button>
+    </div>
+  </div>
+</div>
+
+<div id="toasts" class="toasts"></div>
+<script src="js/app.js"></script>
+</body>
+</html>
